@@ -574,7 +574,23 @@ const DuskArt = (() => {
         rect(ctx,mid-14,base-25,Math.ceil(28*hp/maxHp),2,'#f3af72');
       }
     }
-    if(monster.breed==='prism') {
+    if(monster.breed==='lantern') {
+      rect(ctx,mid-5,base-18,10,4,'#60404d');
+      rect(ctx,mid-4,base-14,8,6,'#e68845');
+      rect(ctx,mid-2,base-14,4,5,bob?'#fff4ad':'#ffcc71');
+      rect(ctx,mid-6,base-9,12,2,'#814d42');
+    } else if(monster.breed==='bell') {
+      rect(ctx,mid-2,base-23,4,3,'#fff0a9');
+      rect(ctx,mid-5,base-20,10,5,'#cc863f');
+      rect(ctx,mid-7,base-16,14,4,'#f2bf69');
+      rect(ctx,mid-9,base-12,18,2,'#885346');
+    } else if(monster.breed==='moth') {
+      for (const side of [-1,1]) {
+        rect(ctx,mid+side*10-3,base-16-bob*2,7,8,'#5892a7');
+        rect(ctx,mid+side*12-2,base-18-bob*2,4,6,'#b8f5dd');
+        rect(ctx,mid+side*10,base-12-bob*2,2,2,'#fff6b8');
+      }
+    } else if(monster.breed==='prism') {
       for(const side of [-1,1]) {
         const wing=mid+side*11;
         pixelEllipse(ctx,wing,base-13-bob*2,5,6,'#706293',2);

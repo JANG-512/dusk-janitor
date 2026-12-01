@@ -1,7 +1,7 @@
 const prefix = 'dusk-janitor:' + self.registration.scope + ':';
-const release = prefix + '19';
+const release = prefix + '20';
 const files = [
-  'index.html', 'vendor/peerjs.min.js', 'coop.js?v=19', 'fonts/galmuri.css', 'fonts/OFL.md', 'style.css?v=19', 'language.js?v=19', 'music.js?v=15', 'game.js?v=19', 'dungeon.js?v=15', 'art.js?v=18',
+  'index.html', 'vendor/peerjs.min.js', 'coop.js?v=19', 'fonts/galmuri.css', 'fonts/OFL.md', 'style.css?v=19', 'language.js?v=20', 'music.js?v=15', 'game.js?v=20', 'dungeon.js?v=15', 'art.js?v=20',
   'scene.js?v=15', 'manifest.webmanifest', 'icons/broom-180.png', 'icons/broom-192.png', 'icons/broom-512.png'
 ];
 const urls = files.map(path => new URL(path, self.registration.scope).href);
@@ -24,6 +24,27 @@ self.addEventListener('fetch', event => {
     [home.pathname, home.pathname + 'index.html'].includes(address.pathname);
   const url = entry ? urls[0] : req.url;
   if (urls.includes(url)) {
-    event.respondWith(caches.open(release).then(async cache => (await cache.match(url)) || fetch(req)));
+    event.respondWith(caches.open(release).then(async cache => {
+      const stored = await cache.match(url);
+      if (stored) return stored;
+      const response = await fetch(url, {cache:'reload'});
+      if (response.ok) await cache.put(url, response.clone());
+      return response;
+    }));
   }
+});
+
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'flight-check' || !event.ports[0]) return;
+  event.waitUntil((async () => {
+    try {
+      const cache = await caches.open(release);
+      const entries = await Promise.all(urls.map(url => cache.match(url)));
+      const missing = urls.filter((url, i) => !entries[i]);
+      if (missing.length) await cache.addAll(missing.map(url => new Request(url, {cache:'reload'})));
+      event.ports[0].postMessage({ready:true});
+    } catch {
+      event.ports[0].postMessage({ready:false});
+    }
+  })());
 });

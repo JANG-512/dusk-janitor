@@ -64,8 +64,19 @@ const DuskArt = (() => {
     return stain;
   }
 
-  function timberHouse(ctx, x, y, color, chapel) {
+  // Project depth along the camera's horizontal offset, snapping silhouettes to the pixel grid.
+  function timberHouse(ctx, x, y, color, chapel, eyeX) {
     const half = chapel ? 32 : 24;
+    const shift=Math.round(Math.max(-14,Math.min(14,(eyeX-x)*.09)));
+    for(let z=16;z>0;z--) {
+      const dx=Math.round(shift*z/16);
+      rect(ctx,x-half+dx,y-20-z,half*2,21,z%4?'#574552':'#463644');
+      for(let row=0;row<7;row++) {
+        const width=Math.min(half+3,(row+1)*5);
+        rect(ctx,x-width+dx,y-45+row*4-z,width*2,5,z%4===0?'#4c364d':shift<0?'#88566b':'#64445e');
+      }
+      rect(ctx,x-5+dx,y-46-z,10,2,'#b78280');
+    }
     pixelEllipse(ctx, x + 5, y + 4, half + 7, 9, '#23253391', 2);
     rect(ctx, x - half + 2, y - 20, half * 2 - 4, 23, '#2c2639');
     rect(ctx, x - half + 4, y - 19, half * 2 - 8, 19, '#a08885');
@@ -138,7 +149,7 @@ const DuskArt = (() => {
     }
   }
 
-  function drawProp(ctx, [type, x, y], zone, clean, time) {
+  function drawProp(ctx, [type, x, y], zone, clean, time, eyeX=x) {
     ctx.save();
     ctx.globalAlpha = .18 + clean * .1;
     if (type === 'lamp') {
@@ -173,7 +184,7 @@ const DuskArt = (() => {
         break;
       case 'house':
       case 'chapel':
-        timberHouse(ctx, x, y, zone.roof, type === 'chapel');
+        timberHouse(ctx, x, y, zone.roof, type === 'chapel',eyeX);
         break;
       case 'tree':
       case 'fruit':
@@ -226,10 +237,29 @@ const DuskArt = (() => {
     ['      lll      ', '     lgggl     ', '      gig      ', '    iiigiii    ', '   iggiiiggi   ', '  diiiiiiiiid  ', '   ibbbbb b i  ', '   i b    b i  ', '   i  llll  i  ', '  iillLLllliii ', ' diiigggggiiid ', '  dbiibbiibbd  ', '  diibbiibbid  '],
     ['     gggg      ', '   bbGGGGbbb   ', '  bBGGBBBGGBb  ', '  bBGGBBBGGBb  ', '  bgggggggggb  ', '  dBBBgigBBBd  ', '  dBGBgigBGBd  ', '  dBGGBBBGGBd  ', '  dbbbbbbbbbd  ', '   dd     dd   ']
   ];
+  function crystal(ctx,x,y,angle,size) {
+    const corners=Array.from({length:4},(_,i)=>{
+      const phase=angle+i*Math.PI/2;
+      return {x:Math.cos(phase)*size,z:Math.sin(phase)*size};
+    });
+    for(let i=0;i<4;i++) {
+      const left=corners[i], right=corners[(i+1)%4];
+      if(left.x>=right.x) continue;
+      const bright=(left.z+right.z)*.5;
+      for(const sign of [-1,1]) {
+        ctx.fillStyle=sign>0?(bright<-size*.5?'#418b96':'#5bc0ae'):(bright<-size*.5?'#96f7c7':'#eeffcd');
+        ctx.beginPath();
+        ctx.moveTo(x,y+sign*size*1.55);
+        for(const point of [left,right]) ctx.lineTo(x+point.x,y+point.z*.32);
+        ctx.closePath();ctx.fill();
+      }
+    }
+  }
   function drawStation(ctx, station, time, role) {
     const {x, y, kind, used} = station;
     const palette = { b:'#6f4754', B:'#a06759', d:'#392e41', g:'#c89763', G:'#d99a73', i:'#9090a1', l:'#86cbb4', L:'#def9c3' };
     pixelEllipse(ctx, x + 2, y, 17, 5, '#24213299');
+    if(!used) crystal(ctx,x,y-33+Math.sin(time*2)*2,time*1.7,5);
     const rows = stationSprites[kind];
     rows.forEach((row, iy) => {
       for (let ix = 0; ix < row.length; ix++) {
@@ -573,6 +603,24 @@ const DuskArt = (() => {
         rect(ctx,mid-14,base-25,28,3,'#392736');
         rect(ctx,mid-14,base-25,Math.ceil(28*hp/maxHp),2,'#f3af72');
       }
+    }
+    if(monster.crest) {
+      const c=monster.crest, n=monster.crestId;
+      for(const side of [-1,1]) {
+        const wing=mid+side*(half+2);
+        if(n<4) {
+          for(let i=0;i<=n;i++) rect(ctx,wing+side*i*2,base-12-i*2-bob,3,6,c);
+          rect(ctx,mid-2,base-15,4,4,c);
+        } else if(n<8) {
+          rect(ctx,wing-2,base-9,5,n===5?10:5,c);
+          for(let i=0;i<n-3;i++) rect(ctx,mid+side*(2+i*2),base-13-i,2,4,c);
+        } else {
+          rect(ctx,mid-7,base-12,14,3,c);
+          rect(ctx,wing-1,base-15-bob,3,8,c);
+          rect(ctx,mid+side*3-1,base-15-(n-8),3,4+n-8,c);
+        }
+      }
+      if(n===7) pixelEllipse(ctx,mid,base-7,11,9,'#837ed94a',2);
     }
     if(monster.breed==='lantern') {
       rect(ctx,mid-5,base-18,10,4,'#60404d');

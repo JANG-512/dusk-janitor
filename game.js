@@ -20,7 +20,22 @@
     spray: { label: '별가루 분무기', icon: 'M4 12h9v10H4zm2 0V7h5v5m-6-5V4h9v3H5m11-2h3m0-3 3-1m-2 8 3 1', desc: '가까운 적을 향해 벽에 닿을 때까지 관통하는 물줄기를 쏩니다.' },
     ring: { label: '정화의 파동', icon: 'M12 3l8 4 3 6-4 7-7 3-8-4-3-7 4-6zm0 5 4 2 2 3-2 4-4 2-4-2-2-4 2-3z', desc: '일정 간격으로 사방에 정화 파동을 퍼뜨립니다.' }
   };
+  const supplies = [
+    ['match','성냥갑','폭발 피해 +2','ring'],
+    ['ice','얼음 송곳','냉기 상태의 적에게 주 무기 피해 +2','spray'],
+    ['tape','연장 테이프','주 무기 사거리 +16','broom'],
+    ['foam','거품 캡슐','네 번 공격할 때마다 발밑에 미끄러운 거품 생성','soap'],
+    ['mint','민트 사탕','회피 대기시간 25% 단축','ring'],
+    ['pouch','행운 주머니','8마리 처치마다 경험치 +3','soap'],
+    ['pad','충격 패드','피격 후 무적 시간 +0.5초','broom'],
+    ['motor','소형 모터','이동 속도 +20%','spray'],
+    ['clock','태엽 시계','방 정화 시 모든 조합 재충전','ring'],
+    ['thorn','가시 장갑','피격 지점에서 위력 4의 정화탄 폭발','broom'],
+    ['jar','축전병','12마리 처치마다 보호막 획득','soap'],
+    ['prismLens','분광 렌즈','다섯 번째 주 공격 피해 +4','spray']
+  ].map(([key,label,desc,icon])=>({key,label,desc,icon:weaponData[icon].icon,max:1,supply:true}));
   const utility = [
+    ...supplies,
     {key:'basket',supply:true,label:'분리수거 바구니',desc:'방을 정화하면 그 방의 경험치 결정을 한꺼번에 수거합니다.',icon:weaponData.soap.icon,max:1},
     {key:'flint',supply:true,label:'불꽃 부싯돌',desc:'다섯 번째 처치마다 그 자리에 위력 3의 지연 폭발을 남깁니다.',icon:weaponData.ring.icon,max:1},
     {key:'boots',supply:true,label:'스프링 장화',desc:'회피할 때 주변 적에게 2초간 냉기를 남깁니다.',icon:weaponData.spray.icon,max:1},
@@ -100,7 +115,7 @@
   let nextSave = 0;
   let offlineStatus = '오프라인 파일 확인 중';
   function checkpoint() {
-    if (!sessionStarted || mode!=='playing' || !hero.hp) return;
+    if (crewSide || run.coop || !sessionStarted || mode!=='playing' || !hero.hp) return;
     const rooms=dungeon.rooms.map(({seen,state,spawned,resolved,batchSize,total,next,casks,station,terrain,cores})=>({
       seen,state,spawned,resolved,batchSize,total,next,casks,station,terrain,dirt:cores.map(core=>core.dirt)
     }));
@@ -115,6 +130,7 @@
     try {return JSON.parse(localStorage.getItem(saveKey));} catch {return null;}
   }
   function forgetRun() {
+    if(crewSide || run.coop) return;
     try {localStorage.removeItem(saveKey);} catch {}
   }
   function restoreRun(data) {
@@ -214,13 +230,13 @@
     });
     currentRoom = dungeon.rooms[0];
     if (!travel) {
-      supportReady=0;
+
       hero = {
         x: currentRoom.cx, y: currentRoom.cy + 22, hp: 6, max: 6, moving: false,
         facing: { x: 0, y: -1 }, invulnerable: 0, dash: 0, dashCooldown: 0
       };
       run = {
-        pocketUses:0, teamwork:0, xpRemainder:0, hazardAt:12, dashBoostUntil:0, bossLevel: 0, cardKills: 0, time: 0, kills: 0, allies: 0, streak: 0, mercy: 0, clean: 0, id: 0,
+        coop:!!crewSide, pocketUses:0, teamwork:0, xpRemainder:0, hazardAt:12, dashBoostUntil:0, bossLevel: 0, cardKills: 0, time: 0, kills: 0, allies: 0, streak: 0, mercy: 0, clean: 0, id: 0,
         xp: 0, need: 7, level: 1, weapons: { broom: 1 }, bonus: {}, timers: {}, shake: 0,
         charges: [], blastKills: 0, mods: {}, safeJets: 0, swings: 0, shield: false, fieldAt: -1, fieldCooldown: 0, hints: 0
       };
@@ -281,6 +297,7 @@
     ui['map-seed'].textContent = (seed >>> 0).toString(36).toUpperCase().padStart(4, '0').slice(-4);
     DuskLanguage.bind(ui.pause, 'aria-label', '일시 정지');
     resetInput();
+    if(crewSide==='host' && guestRole) spawnPartner();
     activate(currentRoom, true);
     nextSave=0;
     if (run.bossLevel) spawnBatch(currentRoom,run.bossLevel);
@@ -344,6 +361,11 @@
     return true;
   }
 
+  const variants = [
+    ['nova',1,'#ff835b'],['sniper',1,'#ffbf61'],['fan',1,'#a790ff'],['cross',1,'#69e7ca'],
+    ['ram',2,'#e77d97'],['tank',2,'#a4bdd7'],['runner',0,'#eef579'],['shade',0,'#9080db'],
+    ['fuse',0,'#ff535e'],['leech',0,'#e56bbc'],['frost',2,'#84dfff'],['drum',2,'#f8b275']
+  ];
   function spawnBatch(room, bossLevel = 0) {
     if (!bossLevel) {
       room.spawned++;
@@ -367,12 +389,13 @@
       const spore = !warden && room.spawned >= 2 && i === 0;
       if (bossLevel) announce(bossLevel === 50 ? '중간 보스 · 황혼의 종지기 출현' : '최종 보스 · 자정의 종지기 출현', 6);
       else if (warden) announce('종지기 출현 · 바닥의 붉은 종소리를 피하세요', 4);
-      const breed = i===1 ? ['prism','mender','crab'][(room.id+room.spawned-1)%3] : i===2 ? ['lantern','bell','moth'][(room.id+room.spawned-1)%3] : '';
-      const type = breed==='moth' ? 1 : breed==='bell' ? 2 : breed==='prism' ? 1 : breed==='crab' ? 2 : breed==='mender' ? 0 : warden ? 2 : spore ? 1 : room.id === 0 && room.spawned === 1 ? (i === 3 ? 1 : 0) : i % 5 === 3 ? 2 : i % 4 === 1 ? 1 : 0;
+      const variant=i>=3 && i<=5 ? variants[(room.id*5+room.spawned*3+i-6+dungeon.seed)%variants.length] : null;
+      const breed = variant ? variant[0] : i===1 ? ['prism','mender','crab'][(room.id+room.spawned-1)%3] : i===2 ? ['lantern','bell','moth'][(room.id+room.spawned-1)%3] : '';
+      const type = variant ? variant[1] : breed==='moth' ? 1 : breed==='bell' ? 2 : breed==='prism' ? 1 : breed==='crab' ? 2 : breed==='mender' ? 0 : warden ? 2 : spore ? 1 : room.id === 0 && room.spawned === 1 ? (i === 3 ? 1 : 0) : i % 5 === 3 ? 2 : i % 4 === 1 ? 1 : 0;
       const baseHp = (bossLevel || (warden ? 24 : spore ? 5 : [2, 3, 4][type]) + Math.floor(room.tier / 3));
-      const maxHp = Math.ceil(baseHp * (1 + .045 * (run.level - 1)) * (hardMode ? 1.5 : 1));
+      const maxHp = Math.ceil(baseHp * (breed==="tank"?2:1) * (1 + .045 * (run.level - 1)) * (hardMode ? 1.5 : 1));
       monsters.push({
-        id: run.id++, room, x, y, type, bossLevel, warden, spore, breed, shell:breed==='crab', specialTimer: 1.8, hp: maxHp, maxHp, fear: 0, friendly: false,
+        id: run.id++, room, x, y, type, bossLevel, warden, spore, breed, crest:variant?.[2], crestId:variant && variants.indexOf(variant), shell:breed==='crab', specialTimer: 1.8, hp: maxHp, maxHp, fear: 0, friendly: false,
         cooldown: .65 + Math.random() * .7, windup: 0, recoil: 0, rush: 0, flash: 0, grace: .45,
         aim: { x: 0, y: 0 }, soapHit: 0
       });
@@ -421,6 +444,50 @@
   }
 
   const cardInterval = () => 18 + 2 * Math.floor((run.level - 1) / 3);
+  const recipes = [
+    ['폭죽 행진','flint','match','부싯돌 폭발 반경 2배'],
+    ['빙판 특급','boots','ice','회피 냉기 반경 2배'],
+    ['돌풍','mint','motor','회피 지속 시간 +50%'],
+    ['반사 갑옷','thorn','pad','반격탄 위력 +6'],
+    ['수거 수당','basket','pouch','방 정화 시 경험치 +6'],
+    ['비눗방울','foam','tape','거품이 두 번 공격마다 생성'],
+    ['빙하 균열','ice','서리밤','냉기 상태의 적에게 즉시 6 피해'],
+    ['불꽃놀이','match','도화선 지도','정화탄 표적이 6마리로 증가'],
+    ['야근 수당','pouch','야간 수거차','수거한 결정마다 경험치 +1'],
+    ['무한 동력','clock','태엽 감기','보호막 추가 획득'],
+    ['폭풍전야','서리밤','맑은 바람','8초 안에 두 카드를 쓰면 주변에 정화탄 8개'],
+    ['봄맞이','샘의 선물','꽃비','8초 안에 두 카드를 쓰면 최대 체력 +2']
+  ];
+  function synergy(name) {
+    const [,first,second]=recipes.find(row=>row[0]===name);
+    return run.bonus[first] && run.bonus[second];
+  }
+  function notifySynergy(key) {
+    const active=recipes.find(([name,a,b])=>(a===key || b===key) && synergy(name));
+    if(active) {
+      ripple(hero,'#ffda86',72);
+      announce('시너지 · '+active[0]+' · '+active[3],5);
+    }
+  }
+  function playCombo(card) {
+    for (const [name,a,b] of recipes) {
+      const other=a===card ? b : b===card ? a : null;
+      if (!other || !(run.bonus[other] || (run.lastCard===other && run.time-run.lastCardAt<=8))) continue;
+      if (name==='빙하 균열') for (const m of hostiles()) {
+        if (m.chilledUntil>run.time) damageMonster(m,6,hero,true,-1,name);
+      }
+      if (name==='무한 동력') run.shield=true;
+      if (name==='폭풍전야') for (let i=0;i<8;i++) {
+        const angle=i*Math.PI/4;
+        arm({x:hero.x+45*Math.cos(angle),y:hero.y+45*Math.sin(angle)},28,.4+i*.09,5,-1,name);
+      }
+      if (name==='봄맞이') {hero.max+=2;hero.hp+=2;}
+      ripple(hero,'#ffe184',65);
+      announce('시너지 · '+name,4);
+    }
+    run.lastCard=card;
+    run.lastCardAt=run.time;
+  }
   const deck = [
     {name:'새벽의 종', kind:'축복', desc:'현재 화면에 보이는 적(레벨 보스 제외)을 모두 처치합니다. 동료는 보호됩니다.', play(){
       const {x,y}=viewOrigin();
@@ -440,18 +507,46 @@
     {name:'가시 계약', kind:'저주', desc:'체력을 최대 2 소모하고 경험치 12를 얻습니다. 체력은 최소 1이 남습니다.', play(){hero.hp=Math.max(1,hero.hp-2);run.xp+=12;}},
     {name:'맑은 바람', kind:'축복', desc:'안개와 필드 반전을 해제하고 회피를 즉시 준비합니다.', play(){run.fogUntil=run.mirrorUntil=0;hero.dashCooldown=0;}},
     {name:'야간 수거차',kind:'축복',desc:'필드에 남은 경험치 결정을 즉시 모두 수거합니다.',play(){
-      for (const gem of gems) collectXp(gem.value);
+      for (const gem of gems) collectXp(gem.value+Number(!!run.bonus.pouch));
       gems=[];
       ripple(hero,'#a1f5c8',72);
     }},
     {name:'도화선 지도',kind:'축복',desc:'가까운 적 셋의 발밑에 위력 4의 시한 정화탄을 설치합니다.',play(){
-      const targets=hostiles().sort((a,b)=>distance(hero,a)-distance(hero,b)).slice(0,3);
+      const targets=hostiles().sort((a,b)=>distance(hero,a)-distance(hero,b)).slice(0,run.bonus.match ? 6 : 3);
       for (const m of targets) arm(m,36,.6,4,-1,'도화선 지도');
     }},
     {name:'막차 종소리',kind:'저주',desc:'12초간 적의 추격 속도가 50% 증가하고 경험치 5를 얻습니다.',play(){
       run.hurryUntil=run.time+12;
       run.xp+=5;
       ripple(hero,'#ff9789',90);
+    }},
+    {name:'태엽 감기',kind:'축복',desc:'모든 조합과 무기 대기시간 초기화',play(){
+      for (const slot of run.circuits) slot.ready=0;
+      run.timers={};run.repairUntil=0;
+    }},
+    {name:'꽃비',kind:'축복',desc:'모든 방의 사용한 회복 꽃을 되살리고 체력 1 회복',play(){
+      for (const room of dungeon.rooms) for (const t of room.terrain) if(t.kind==='bloom') t.spent=false;
+      hero.hp=Math.min(hero.max,hero.hp+1);
+    }},
+    {name:'진공 청소',kind:'축복',desc:'적 탄환을 경험치 결정으로 변환',play(){
+      for (const shot of shots) if(!shot.friendly) placeGem(shot);
+      shots=shots.filter(shot=>shot.friendly);
+    }},
+    {name:'금빛 우산',kind:'축복',desc:'6초 동안 무적',play(){hero.invulnerable=Math.max(6,hero.invulnerable);}},
+    {name:'대청소',kind:'축복',desc:'현재 방의 오염 통을 모두 점화',play(){for(const c of currentRoom.casks) if(!c.used) ignite(c);}},
+    {name:'비누 소나기',kind:'축복',desc:'현재 방의 적 발밑에 10초간 미끄러운 바닥 생성',play(){
+      for(const m of hostiles()) if(m.room===currentRoom) run.slicks.push({x:m.x,y:m.y,radius:22,until:run.time+10});
+    }},
+    {name:'두 배 근무',kind:'축복',desc:'15초 동안 경험치 결정 효과 두 배',play(){run.doubleUntil=run.time+15;}},
+    {name:'빨간 고무장갑',kind:'축복',desc:'10초 동안 주 공격 피해 +4',play(){run.powerUntil=run.time+10;}},
+    {name:'긴급 탈출',kind:'변화',desc:'첫 방으로 귀환하고 3초간 무적',play(){
+      currentRoom=dungeon.rooms[0];hero.x=currentRoom.cx;hero.y=currentRoom.cy+22;hero.invulnerable=Math.max(hero.invulnerable,3);
+    }},
+    {name:'무거운 발',kind:'저주',desc:'10초간 이동 속도 30% 감소, 경험치 +5',play(){run.heavyUntil=run.time+10;run.xp+=5;}},
+    {name:'불발탄',kind:'저주',desc:'발밑에 1.5초 후 폭발하는 위험 지대 생성, 경험치 +4',play(){arm(hero,42,1.5,0);run.xp+=4;}},
+    {name:'정전',kind:'저주',desc:'조합 슬롯을 8초간 봉쇄, 경험치 +6',play(){
+      for(const slot of run.circuits) slot.ready=Math.max(slot.ready,run.time+8);
+      run.xp+=6;
     }}
   ];
   function drawRewardCard(){
@@ -484,7 +579,7 @@
     const curse = card.kind === '저주';
     panel.hidden = false;
     panel.classList.toggle('curse', curse);
-    ui['card-sigil'].textContent = ['♬','◇','◈','≋','✦','❄','†','≈','✧','✹','◷'][id];
+    ui['card-sigil'].textContent = ['♬','◇','◈','≋','✦','❄','†','≈','✧','✹','◷','◴','❀','◎','☂','✸','○','Ⅱ','✊','↺','▼','✷','ϟ'][id];
     DuskLanguage.bind(ui['card-state'], 'text', curse ? '저주 · 즉시 발동' : card.kind + ' · 손패에 추가');
     DuskLanguage.bind(ui['card-name'], 'text', card.name);
     DuskLanguage.bind(ui['card-effect'], 'text', card.desc);
@@ -495,6 +590,7 @@
   }
 
   function openHand() {
+    if(crewSide==='guest') return;
     if(mode!=='playing') return;
     const counts=new Map();
     for(const id of run.hand) counts.set(id,(counts.get(id)||0)+1);
@@ -515,6 +611,7 @@
         burst(hero.x,hero.y-8,'#ead6a9',18,45);
         updateHud();
         announce(card.name+' 사용',2.5);
+        playCombo(card.name);
         checkpoint();
         if (!run.bossLevel && run.xp >= run.need) levelUp();
       });
@@ -644,6 +741,7 @@
   }
 
   function useStation() {
+    if(crewSide==='guest') return;
     if (mode !== 'playing') return;
     const station = nearbyStation();
     if (!station) return;
@@ -657,6 +755,7 @@
         resume();
         updateHud();
         announce(label);
+        if(station.kind===2) notifySynergy(utility.find(item=>item.label===label)?.key);
         checkpoint();
       });
     }
@@ -739,10 +838,48 @@
   }
   document.addEventListener('pointerdown',unlockAudio,{once:true});
   document.addEventListener('keydown',unlockAudio,{once:true});
-  let crewSide='', lastBroadcast=0, supportReady=0;
-  let boardPanel=null;
+  let crewSide='', lastBroadcast=0, partner=null, guestRole='', guestWorld=null;
+  let remote={}, guestAim=null, guestDash=false, actingGuest=false;
+  let partnerRoom, partnerStats;
+  const personal=['swings','safeJets','repairUntil','polishKills','dashBoostUntil'];
+  function spawnPartner() {
+    partner={...hero,x:hero.x+15,role:guestRole,scarf:roles[guestRole].color,stroke:null};
+    if(!feetFree(partner.x,partner.y,4)) partner.x=hero.x;
+    partnerRoom=currentRoom;
+    partnerStats={swings:0,safeJets:0,repairUntil:0,polishKills:0,dashBoostUntil:0,broom:0};
+    remote={};
+  }
+  // Swap only player-local state. Both cleaners spend the same health and earn the same loot.
+  function withPartner(fn) {
+    const primary=hero, room=currentRoom, cooldown=run.timers.broom;
+    const saved={};
+    for(const key of personal) {saved[key]=run[key];run[key]=partnerStats[key];}
+    run.timers.broom=partnerStats.broom;
+    partner.hp=hero.hp;partner.max=hero.max;
+    hero=partner;role=hero.role;currentRoom=partnerRoom;actingGuest=true;
+    try {fn();} finally {
+      primary.hp=hero.hp;primary.max=hero.max;
+      partnerRoom=currentRoom;currentRoom=room;hero=primary;role=primary.role;actingGuest=false;
+      partnerStats.broom=run.timers.broom;run.timers.broom=cooldown;
+      for(const key of personal) {partnerStats[key]=run[key];run[key]=saved[key];}
+    }
+  }
+  function updatePartner(dt) {
+    if(performance.now()-remote.received>350) remote={};
+    withPartner(()=>{
+      if(remote.dash) {dash();remote.dash=false;}
+      updateHero(dt);
+      run.timers.broom-=dt;
+      if(remote.attack) swingBroom(remote.aim || hero.facing);
+      else if(remote.auto) {
+        const target=nearest(hero,hostiles().filter(m=>clearLine(hero,m)),weaponReach());
+        if(target) swingBroom(toward(hero,target));
+      }
+    });
+  }
   function leaveCrew(){
-    SweepRoom.close();crewSide='';boardPanel=null;
+    SweepRoom.close();crewSide='';partner=null;guestRole='';guestWorld=null;remote={};guestAim=null;guestDash=false;
+    ui.cards.disabled=ui.loadout.disabled=false;
     ui['team-stat'].hidden=true;
     if(run){run.teamwork=0;run.xpRemainder=0;}
   }
@@ -751,7 +888,7 @@
     const input=document.createElement('input');
     input.className='room-code';input.maxLength=8;input.autocomplete='off';input.placeholder='XXXXXXXX';input.setAttribute('aria-label',DuskLanguage.translate('방 코드'));
     input.oninput=()=>{input.value=input.value.toUpperCase().replace(/[^A-Z2-9]/g,'');};
-    dialog('lobby','CO-OP','비공개 협동','현장 청소부가 탐험하고 지원 담당이 표적을 선택합니다. 같은 적을 2초 안에 함께 맞히면 협력도가 오릅니다.',[
+    dialog('lobby','CO-OP','비공개 협동','각자 청소부를 골라 함께 싸웁니다. 체력과 경험치를 공유하며 방장이 강화와 카드를 선택합니다. 같은 적을 함께 때리면 협력도가 오릅니다.',[
       action('방 만들기',()=>connectCrew('')),
       action('코드로 입장',()=>{if(!/^[A-HJ-NP-Z2-9]{8}$/.test(input.value)){input.focus();input.setCustomValidity(DuskLanguage.translate('8자리 방 코드를 입력하세요.'));input.reportValidity();input.setCustomValidity('');return;}connectCrew(input.value);}),
       action('뒤로',titleScreen,true)
@@ -759,6 +896,7 @@
     ui['dialog-actions'].prepend(input);
   }
   function connectCrew(code){
+    sessionStarted=false;
     crewSide=code?'guest':'host';
     const quit=titleScreen;
     dialog('lobby','CO-OP','연결 중','비공개 채널을 여는 중입니다.',[action('취소',quit,true)]);
@@ -771,58 +909,86 @@
         dialog('lobby','ROOM CODE',value,'이 코드를 함께할 사람에게 전달하세요.',[copy,action('취소',quit,true)]);
       },
       ready(){
-        if(crewSide==='host'){hardMode=false;selectRole();}
-        else {dialog('support','CO-OP','원격 지원','방장이 캐릭터를 선택하고 있습니다.',[action('방 나가기',quit,true)]);
-          boardPanel=document.createElement('div');boardPanel.className='targets';ui['dialog-actions'].prepend(boardPanel);
-          const radar=document.createElement('canvas');radar.width=radar.height=360;radar.className='support-radar';
-          radar.setAttribute('aria-label',DuskLanguage.translate('지원 표적 지도'));boardPanel.before(radar);}
+        hardMode=false;
+        if(crewSide==='guest') selectRole();
+        else dialog('lobby','1P','동료 선택 대기','동료가 청소부를 고르고 있습니다.',[action('방 나가기',quit,true)]);
       },
       data(msg){
-        if(crewSide==='guest' && msg.kind==='board' && boardPanel && Array.isArray(msg.targets)){
-          SweepRoom.paintBoard(boardPanel.previousElementSibling,msg);
-          ui['dialog-detail'].textContent=msg.text;
-          const ids=new Set();
-          for(const t of msg.targets.slice(0,6)){
-            if(!Number.isInteger(t.id))continue;
-            const key=String(t.id);ids.add(key);
-            let button=[...boardPanel.children].find(b=>b.dataset.id===key);
-            if(!button){button=document.createElement('button');button.className='action secondary';button.dataset.id=key;boardPanel.append(button);}
-            button.textContent=t.text;button.onclick=()=>SweepRoom.send({kind:'strike',id:t.id,world:msg.world});
-          }
-          for(const b of [...boardPanel.children])if(!ids.has(b.dataset.id))b.remove();
+        if(crewSide==='host' && msg.kind==='join' && !guestRole && Object.hasOwn(roles,msg.role)) {
+          guestRole=msg.role;
+          selectRole();
         }
-        if(crewSide==='host' && msg.kind==='strike' && mode==='playing' && msg.world===dungeon.seed && run.time>=supportReady){
-          const m=supportTargets().find(v=>v.id===msg.id);
-          if(!m)return;
-          supportReady=run.time+.65;
-          effects.push({kind:'bolt',x:m.x-10,y:m.y-32,toX:m.x,toY:m.y-4,life:.32,color:'#a5ecd8'});
-          damageMonster(m,1+Math.floor(run.level/8),hero,false,-1,'지원 사격');
+        if(crewSide==='host' && msg.kind==='input' && partner && msg.seed===dungeon.seed) {
+          const valid=v=>v && Number.isFinite(v.x) && Number.isFinite(v.y);
+          if(!valid(msg.move)) return;
+          remote={move:vector(msg.move.x,msg.move.y),aim:valid(msg.aim)?vector(msg.aim.x,msg.aim.y):null,
+            attack:!!msg.attack,auto:!!msg.auto,dash:remote.dash || !!msg.dash,received:performance.now()};
         }
+        if(crewSide==='guest' && msg.kind==='frame' && guestRole) receiveFrame(msg);
       },
       end(reason){
         const inField=crewSide==='host' && sessionStarted && !['lobby','roles','title'].includes(mode);
         leaveCrew();
+        if(mode==='victory' || mode==='lost') return;
         if(inField)announce(reason,4);
         else dialog('lobby','CO-OP','협동 종료',reason,[action('다시 연결',coopMenu),action('타이틀로',titleScreen,true)]);
       }
     });
   }
-  function supportTargets(){
-    return hostiles().filter(m=>distance(hero,m)<=160 && clearLine(hero,m)).sort((a,b)=>distance(hero,a)-distance(hero,b)).slice(0,6);
+  function receiveFrame(frame) {
+    if(frame.mode==='lost' || frame.mode==='victory') {
+      const won=frame.mode==='victory';
+      leaveCrew();
+      dialog('result','CO-OP',won?'정화 완료':'마을에 밤이 남았습니다','처치 '+frame.run.kills,[action('타이틀로',titleScreen)]);
+      return;
+    }
+    if(guestWorld!==frame.seed) {
+      guestWorld=frame.seed;role=guestRole;
+      newRun(frame.seed,false,frame.region);
+      ui.cards.disabled=ui.loadout.disabled=true;
+    }
+    if(frame.second.stroke && frame.second.stroke.start!==hero.stroke?.start) tone(350,120,.09);
+    partner=frame.primary;hero=frame.second;
+    run=frame.run;
+    currentRoom=dungeon.rooms[frame.room];
+    for(const [id,state,resolved,total,spawned,casks,station,terrain,dirt,batchSize] of frame.rooms) {
+      const room=dungeon.rooms[id];
+      Object.assign(room,{seen:true,state,resolved,total,spawned,casks,station,terrain,batchSize});
+      dirt.forEach((value,i)=>room.cores[i].dirt=value);
+    }
+    monsters=frame.enemies.map(m=>({...m,room:dungeon.rooms[m.room]}));
+    gems=frame.gems;shots=frame.shots;effects=frame.effects;
+    camera={x:hero.x,y:hero.y};
+    ui.interact.hidden=true;
+    DuskLanguage.bind(ui.message,'text',frame.mode==='playing'?'':'1P · '+frame.label);
+    updateHud();
   }
   function broadcastCrew(now){
-    if(crewSide!=='host'||!SweepRoom.connected()||now-lastBroadcast<180)return;
+    if(!crewSide || !SweepRoom.connected() || !partner || now-lastBroadcast<50) return;
     lastBroadcast=now;
-    const targets=mode==='playing'?supportTargets().map(m=>({id:m.id,dx:Math.round(m.x-hero.x),dy:Math.round(m.y-hero.y),hp:m.hp,maxHp:m.maxHp,type:m.type,warden:m.warden,breed:m.breed,text:(m.bossLevel?'★ ':m.type===2?'◆ ':m.type===1?'◇ ':'● ')+(m.x<hero.x?'←':'→')+' #'+m.id+' · HP '+m.hp})): [];
-    ui['team-stat'].hidden=mode!=='playing';
+    ui['team-stat'].hidden=false;
     ui['team-level'].textContent=run.teamwork+'/5';
-    const text=mode==='playing'?'Lv.'+run.level+' · XP '+run.xp+'/'+run.need+' · ♥ '+hero.hp+'/'+hero.max+' · '+DuskLanguage.translate('협력도')+' '+run.teamwork+'/5 · ATK +'+Math.floor(run.teamwork/2)+' · XP +'+(10*run.teamwork)+'%':DuskLanguage.translate('현장 대기 중');
-    SweepRoom.send({kind:'board',world:dungeon.seed,region:dungeon.regionIndex,x:hero.x,y:hero.y,time:run.time,role,text,targets});
+    if(crewSide==='guest') {
+      if(heldAttack && mode==='playing') swingHeld();
+      const move=mode==='playing'?movementAim():{x:0,y:0};
+      SweepRoom.send({kind:'input',seed:guestWorld,move:{x:move.x,y:move.y},aim:guestAim,
+        attack:!!guestAim,auto:mode==='playing' && settings.auto,dash:guestDash});
+      guestAim=null;guestDash=false;
+      return;
+    }
+    const rooms=dungeon.rooms.filter(r=>r.seen).map(r=>[r.id,r.state,r.resolved,r.total,r.spawned,r.casks,r.station,r.terrain,r.cores.map(c=>c.dirt),r.batchSize]);
+    const near=point=>distance(point,partner)<440;
+    SweepRoom.send({kind:'frame',seed:dungeon.seed,region:dungeon.regionIndex,primary:hero,second:{...partner,hp:hero.hp,max:hero.max},
+      mode,label:ui['dialog-title'].textContent,room:partnerRoom.id,rooms,
+      run:{...run,...partnerStats,timers:{...run.timers,broom:partnerStats.broom}},
+      enemies:monsters.filter(near).map(m=>({...m,room:m.room.id})),gems:gems.filter(near),
+      shots:shots.filter(near).map(({room,hits,...shot})=>shot),effects:effects.filter(near).slice(-55)});
   }
 
   function titleScreen() {
     leaveCrew();
     const buttons = [];
+    if (run.coop) sessionStarted=false;
     if (sessionStarted) buttons.push(action('탐험 이어하기',resume));
     else {
       const data=savedRun();
@@ -903,6 +1069,12 @@
   function selectRole() {
     const cards = Object.entries(roles).map(([key,data])=>{
       const button = action('',()=>{
+        if(crewSide==='guest'){
+          guestRole=key;
+          SweepRoom.send({kind:'join',role:key});
+          dialog('lobby','2P',data.name,'방장이 캐릭터를 선택하고 있습니다.',[action('방 나가기',titleScreen,true)]);
+          return;
+        }
         role = key;
         sessionStarted = true;
         unlockAudio();
@@ -979,6 +1151,10 @@
     if (mode === 'paused') showPauseMenu();
   });
   function showPauseMenu() {
+    if(crewSide==='guest') {
+      dialog('paused','2P','협동 진행 중','방장은 계속 플레이합니다.',[action('계속하기',resume),action('방 나가기',titleScreen,true)]);
+      return;
+    }
     const buttons = [action('계속하기', resume), action('내 빌드',()=>buildBook(showPauseMenu),true), action('설정',()=>settingsScreen(showPauseMenu),true), action('타이틀로',titleScreen,true)];
     if(document.fullscreenEnabled && matchMedia('(pointer:coarse) and (max-width:600px)').matches)
       buttons.push(action('전체 화면',()=>ui.fullscreen.click(),true));
@@ -1130,6 +1306,36 @@
       DuskLanguage.bind(line,'text',parts[key].name+' Lv.'+run.mods[key]+' · '+parts[key].stat+' '+partReading(key,run.mods[key]));
       book.append(line);
     }
+    const bestiary=document.createElement('details');
+    const heading=document.createElement('summary');
+    heading.textContent=DuskLanguage.translate('새 몬스터 도감 · 12종');
+    bestiary.append(heading);
+    const entries=[
+      '별먼지 · 사방으로 탄환 8개 발사','바늘눈 · 빠른 저격탄','부채나방 · 부채꼴 다섯 발','풍차령 · 십자 방향 사격',
+      '돌진뿔 · 긴 돌진','철갑통 · 두 배 체력, 느린 이동','먼지쥐 · 빠른 추격','그림자 · 가속과 감속 반복',
+      '쌍심지 · 처치 시 양옆 폭발','흡혈솜 · 타격 시 체력 회복','눈서리 · 처치 시 빙판 생성','북지기 · 주변 적 가속'
+    ];
+    variants.forEach(([breed,type,crest],id)=>{
+      const row=document.createElement('div');
+      const icon=document.createElement('canvas');
+      icon.width=44;icon.height=30;
+      drawMonster(icon.getContext('2d'),{x:22,y:27,id,type,breed,crest,crestId:id,hp:1,maxHp:1},0);
+      row.append(icon,DuskLanguage.translate(entries[id]));
+      bestiary.append(row);
+    });
+    book.append(bestiary);
+    const guide=document.createElement('details');
+    const title=document.createElement('summary');
+    title.textContent=DuskLanguage.translate('시너지 도감 · 카드 연계는 8초 이내');
+    guide.append(title);
+    for (const [name,a,b,effect] of recipes) {
+      const line=document.createElement('p');
+      const names=[a,b].map(key=>utility.find(item=>item.key===key)?.label || key);
+      line.textContent=DuskLanguage.translate(name+' · '+names.join(' + ')+' → '+effect);
+      if (synergy(name)) line.style.color='#a9ffba';
+      guide.append(line);
+    }
+    book.append(guide);
     ui['dialog-actions'].prepend(book);
   }
 
@@ -1157,6 +1363,19 @@
     if (unowned.length) options.push(unowned[Math.floor(Math.random() * unowned.length)]);
     const habits=utility.filter(v=>v.habit && !run.bonus[v.key]);
     if(run.level%2===0 && habits.length)options.push(habits[Math.floor(Math.random()*habits.length)]);
+    const gear=passives.filter(item=>item.supply);
+    if (gear.length && run.level%2===1) {
+      const pairs=gear.filter(item=>recipes.some(([,a,b])=>
+        (a===item.key && run.bonus[b]) || (b===item.key && run.bonus[a])));
+      const pool=pairs.length && Math.random()<.55 ? pairs : gear;
+      options.push(pool[Math.floor(Math.random()*pool.length)]);
+    }
+    if(partner && partner.role!==role) {
+      const paths=roles[partner.role].paths.map(([label,desc],index)=>({
+        key:partner.role+index,label:'2P · '+label,desc,icon:weaponData[roles[partner.role].icon].icon
+      })).filter(item=>(run.bonus[item.key]??0)<4);
+      if(paths.length) options.push(paths[Math.floor(Math.random()*paths.length)]);
+    }
     const upgrades=modules.filter(item=>(run.bonus[item.key]??0)<item.max);
     if(upgrades.length) options.push(upgrades[Math.floor(Math.random()*upgrades.length)]);
     while (options.length < 4 && available.some(item => !options.includes(item))) {
@@ -1178,6 +1397,7 @@
       button.innerHTML = svg(option.icon) + '<b>' + DuskLanguage.translate(option.label) + ' Lv.' + next + '</b><small>' + DuskLanguage.translate(option.desc) + '</small>';
       button.onclick = () => {
         holder[option.key] = next;
+        notifySynergy(option.key);
         if (option.key === 'heal') {
           hero.max++;
           hero.hp++;
@@ -1235,6 +1455,8 @@
     if (room.state === 'clean' || room.resolved < room.total) return;
     room.state = 'clean';
     run.clean++;
+    if (run.bonus.clock) for(const slot of run.circuits) slot.ready=0;
+    if (synergy('수거 수당')) run.xp+=6;
     if (run.bonus.basket) {
       for (const gem of gems) {
         if (dungeon.grid[cellAt(gem.x,gem.y)] === room.id) {
@@ -1287,12 +1509,13 @@
       }
       if (!c.damage) {
         if (distance(hero,c) <= c.radius && clearLine(c,hero)) damageHero();
+        else if(partner && distance(partner,c)<=c.radius && clearLine(c,partner)) withPartner(damageHero);
         continue;
       }
       circuitEvent('blast',c,c.sourceSlot);
       for (const m of hostiles()) {
         if (distance(m,c) > c.radius || !clearLine(c,m)) continue;
-          damageMonster(m,c.damage,c,true,c.sourceSlot,c.source);
+          damageMonster(m,c.damage+(run.bonus.match?2:0),c,true,c.sourceSlot,c.source);
           if (m.hp === 0 && run.blastKills < 3) {
             run.blastKills++;
             if (run.blastKills === 3) {
@@ -1324,8 +1547,8 @@
       effects.push({kind:'ring',x:m.x,y:m.y-6,radius:15,full:.3,life:.3,color:'#bde1eb'});
       return;
     }
-    if (crewSide==='host' && SweepRoom.connected() && (player || source==='지원 사격')) {
-      const hitBy=source==='지원 사격'?'support':'field';
+    if (crewSide==='host' && SweepRoom.connected() && player) {
+      const hitBy=actingGuest?'guest':'host';
       if(m.hitBy && m.hitBy!==hitBy && run.time-m.teamHitAt<=2){
         run.teamwork=Math.min(5,run.teamwork+1);
         burst(m.x,m.y-10,'#a9efe1',8,30);
@@ -1355,7 +1578,11 @@
       showFear(m);
     }
     run.kills++;
-    if (run.bonus.flint && run.kills % 5 === 0) arm(m,34,.45,3,-1,'불꽃 부싯돌');
+    if (run.bonus.pouch && run.kills%8===0) run.xp+=3;
+    if (run.bonus.jar && run.kills%12===0) run.shield=true;
+    if (run.bonus.flint && run.kills % 5 === 0) arm(m,synergy('폭죽 행진')?68:34,.45,3,-1,'불꽃 부싯돌');
+    if(m.breed==='frost') run.slicks.push({x:m.x,y:m.y,radius:35,until:run.time+6});
+    if(m.breed==='fuse') for(const dx of [-20,20]) arm({x:m.x+dx,y:m.y},19,1.2,0);
     if (m.breed === 'lantern') {
       ripple(m,'#ffc275',25);
       arm(m,25,1.1,0);
@@ -1408,6 +1635,8 @@
     }
     hero.hp = Math.max(0, hero.hp - (1 + Math.floor((run.level - 1) / 25) + Number(hardMode)));
     hero.invulnerable = hardMode ? .62 : .95;
+    if (run.bonus.pad) hero.invulnerable+=.5;
+    if (run.bonus.thorn) arm(hero,42,.15,synergy('반사 갑옷')?10:4,-1,'가시 장갑');
     run.streak = run.mercy = 0;
     run.teamwork=Math.max(0,run.teamwork-1);
     run.shake = .25;
@@ -1424,7 +1653,7 @@
   const talent = index => run.bonus[role+index] || 0;
   function weaponReach() {
     const bonus = role === 'keeper' ? 14 : role === 'sweeper' ? 12 : 0;
-    return roles[role].reach + bonus * talent(0) + 3 * run.weapons.broom;
+    return roles[role].reach + (run.bonus.tape?16:0) + bonus * talent(0) + 3 * run.weapons.broom;
   }
   const soapInterval = .55;
   function attackInterval(base) {
@@ -1447,6 +1676,7 @@
   }
 
   function swingBroom(aim = hero.facing) {
+    if(crewSide==='guest'){guestAim=aim;return;}
     if (mode !== 'playing' || (run.timers.broom ?? 0) > 0) return;
     const broom = run.weapons.broom;
     if (run.repairUntil > run.time) return;
@@ -1480,6 +1710,8 @@
     if (hose) washStripe(hero,end);
     cooldown('broom',roles[role].interval);
     run.swings++;
+    if (run.bonus.foam && run.swings%(synergy('비눗방울')?2:4)===0)
+      run.slicks.push({x:hero.x,y:hero.y,radius:22,until:run.time+5});
     for (const room of dungeon.rooms) {
       for (const keg of room.casks) {
         if (!keg.used && hit(keg)) ignite(keg);
@@ -1493,6 +1725,9 @@
       if (!hit(m) || m.hp<=0 || m.fear>0) continue;
       const counter = role==='alchemist' && (m.windup>0 || m.rush>0);
       let damage=broom;
+      if (run.bonus.ice && m.chilledUntil>run.time) damage+=2;
+      if (run.bonus.prismLens && run.swings%5===0) damage+=4;
+      if (run.powerUntil>run.time) damage+=4;
       if(run.bonus.spotless && hero.hp===hero.max)damage+=2;
       if(run.bonus.collector)damage+=Math.min(3,run.hand.length);
       if(run.bonus.rushwork && run.time<run.dashBoostUntil)damage+=3;
@@ -1641,6 +1876,11 @@
       return;
     }
     const r = distance(m, hero);
+    if (m.breed==='drum' && (m.specialTimer-=dt)<=0) {
+      ripple(m,m.crest,70);
+      for(const other of hostiles()) if(distance(other,m)<70) other.hasteUntil=run.time+2;
+      m.specialTimer=5;
+    }
     if (m.breed==='bell' && r<78 && clearLine(m,hero)) {
       m.specialTimer-=dt;
       if (m.specialTimer<=0) {
@@ -1692,15 +1932,22 @@
       m.windup -= dt;
       if (m.windup <= 0) {
         m.cooldown = [1.05, 1.95, 1.9][m.type];
-        if (m.type === 0 && r <= 18 && clearLine(m, hero)) damageHero();
+        if (m.type === 0 && r <= 18 && clearLine(m, hero)) {
+          const hp=hero.hp;
+          damageHero();
+          if (m.breed==='leech' && hero.hp<hp) m.hp=Math.min(m.maxHp,m.hp+2);
+        }
         if (m.type === 1) {
           const aim=Math.atan2(m.aim.y,m.aim.x);
           if (m.breed==='moth') ripple(m,'#a0eeff',18);
-          for(const offset of (m.breed==='prism' ? [-.28,0,.28] : m.breed==='moth' ? [-.11,.11] : [0])) {
-            shots.push({room:m.room,x:m.x,y:m.y,friendly:false,vx:Math.cos(aim+offset)*100,vy:Math.sin(aim+offset)*100,life:2.4});
+          const patterns={prism:[-.28,0,.28],moth:[-.11,.11],fan:[-.6,-.3,0,.3,.6],
+            cross:[0,Math.PI/2,Math.PI,-Math.PI/2],nova:Array.from({length:8},(_,i)=>i*Math.PI/4)};
+          const speed=m.breed==='sniper'?175:m.breed==='nova'?62:100;
+          for(const offset of (patterns[m.breed] || [0])) {
+            shots.push({room:m.room,x:m.x,y:m.y,friendly:false,vx:Math.cos(aim+offset)*speed,vy:Math.sin(aim+offset)*speed,life:2.4});
           }
         }
-        if (m.type === 2) m.rush = .41;
+        if (m.type === 2) m.rush = m.breed==="ram"?.67:.41;
       }
       return;
     }
@@ -1721,19 +1968,23 @@
         y += dy / d * (12 - d) / 23;
       }
     }
-    const speed = ([38, 30, 44][m.type] + Math.min(13, m.room.tier * 3)) * (m.chilledUntil > run.time ? .45 : 1) * (run.hurryUntil > run.time ? 1.5 : 1) * (hardMode ? 1.18 : 1) * dt;
+    const pace=m.breed==='runner'?1.65:m.breed==='tank'?.65:m.breed==='shade'?1+.75*Math.sin(run.time*5):1;
+    const speed = pace * (m.hasteUntil>run.time?1.4:1) * ([38, 30, 44][m.type] + Math.min(13, m.room.tier * 3)) * (m.chilledUntil > run.time ? .45 : 1) * (run.hurryUntil > run.time ? 1.5 : 1) * (hardMode ? 1.18 : 1) * dt;
     move(m, x * speed, y * speed, 3);
   }
 
   function dash() {
+    if(crewSide==='guest'){guestDash=mode==='playing';return;}
     if (mode !== 'playing' || hero.dashCooldown > 0) return;
-    hero.dash = .2;
+    hero.dash = synergy('돌풍') ? .3 : .2;
     if (run.bonus.boots) {
-      ripple(hero,'#9be7ff',46);
-      for (const m of hostiles()) if (distance(hero,m)<=46) m.chilledUntil=Math.max(m.chilledUntil||0,run.time+2);
+      const radius=synergy('빙판 특급')?92:46;
+      ripple(hero,'#9be7ff',radius);
+      for (const m of hostiles()) if (distance(hero,m)<=radius) m.chilledUntil=Math.max(m.chilledUntil||0,run.time+2);
     }
     circuitEvent('dash',hero);
     hero.dashCooldown = run.bonus.rushwork ? 1.7 : .9;
+    if(run.bonus.mint) hero.dashCooldown*=.75;
     run.dashBoostUntil=run.time+1;
     const aim = movementAim();
     hero.dashDirection = aim.x || aim.y ? vector(aim.x, aim.y) : hero.facing;
@@ -1742,6 +1993,7 @@
   }
 
   function movementAim() {
+    if(actingGuest) return remote.move || {x:0,y:0};
     const x = Number(keys.has('d') || keys.has('ArrowRight')) - Number(keys.has('a') || keys.has('ArrowLeft'));
     const y = Number(keys.has('s') || keys.has('ArrowDown')) - Number(keys.has('w') || keys.has('ArrowUp'));
     const dir=x || y ? vector(x,y) : stick;
@@ -1759,7 +2011,8 @@
       if (Math.random() < .55) burst(hero.x, hero.y - 4, '#c3b1f5', 2, 24);
     } else if (hero.moving) {
       hero.facing = vector(aim.x, aim.y);
-      move(hero, aim.x * 107 * dt, aim.y * 107 * dt);
+      const speed=107*(run.bonus.motor?1.2:1)*(run.heavyUntil>run.time?.7:1);
+      move(hero, aim.x * speed * dt, aim.y * speed * dt);
     }
     const patch=terrainAt(hero);
     if (patch?.kind==='bloom' && !patch.spent && hero.hp<hero.max) {
@@ -1774,6 +2027,7 @@
       currentRoom = room;
       activate(room);
     }
+    if(actingGuest) return;
     run.fieldCooldown -= dt;
     if (run.fieldAt !== cell && run.fieldCooldown <= 0) {
       run.fieldAt = cell;
@@ -1785,6 +2039,7 @@
   function collectXp(value){
     const boost=crewSide==='host' && SweepRoom.connected()?run.teamwork:0;
     // Accumulate tenths so a single small crystal benefits from teamwork over time.
+    if(run.doubleUntil>run.time) value*=2;
     const tenths=value*(10+boost)+run.xpRemainder;
     run.xp+=Math.floor(tenths/10);run.xpRemainder=tenths%10;
   }
@@ -1804,6 +2059,10 @@
             if (shot.sourceSlot === undefined) circuitEvent('spray',m);
           }
         }
+      } else if (partner && distance(shot,partner)<9) {
+        shot.life=0;
+        withPartner(damageHero);
+        if(mode!=='playing') return;
       } else if (distance(shot, hero) < 9) {
         shot.life = 0;
         damageHero();
@@ -1813,15 +2072,16 @@
     shots = shots.filter(s => s.life > 0);
     const radius = (31 + 22 * (run.bonus.magnet ?? 0)) * (run.bonus.collector ? .5 : 1);
     for (const gem of gems) {
-      const range = distance(gem, hero);
+      const collector=partner && distance(gem,partner)<distance(gem,hero) ? partner : hero;
+      const range = distance(gem, collector);
       if (range < 10) {
         collectXp(gem.value);
         gem.value = 0;
         circuitEvent('gem',hero);
         burst(gem.x, gem.y, '#c0f6c7', 3, 24);
-      } else if ((gem.magnetized || range <= radius) && clearLine(gem, hero)) {
+      } else if ((gem.magnetized || range <= radius) && clearLine(gem, collector)) {
         gem.magnetized = true;
-        const dir = toward(gem, hero);
+        const dir = toward(gem, collector);
         gem.x += dir.x * 190 * dt;
         gem.y += dir.y * 190 * dt;
       }
@@ -1851,6 +2111,13 @@
       announce(hints[run.hints++], 4);
     }
     updateHero(dt);
+    if(partner) {
+      updatePartner(dt);
+      if(partnerRoom!==currentRoom && partnerRoom.state==='active' && partnerRoom.spawned<partnerRoom.batches) {
+        partnerRoom.next-=dt;
+        if(partnerRoom.next<=0 || partnerRoom.resolved>=partnerRoom.spawned*partnerRoom.batchSize) spawnBatch(partnerRoom);
+      }
+    }
     const station = nearbyStation();
     ui.interact.hidden = !station;
     if (station) DuskLanguage.bind(ui.interact, 'text', (matchMedia('(pointer: coarse)').matches ? '' : 'E · ') + stationNames[station.kind]);
@@ -1869,7 +2136,8 @@
       m.cooldown -= dt;
       m.flash -= dt;
       m.soapHit -= dt;
-      updateEnemy(m, dt);
+      if(partner && distance(m,partner)<distance(m,hero)) withPartner(()=>updateEnemy(m,dt));
+      else updateEnemy(m, dt);
       if (mode !== 'playing') return;
     }
     monsters = monsters.filter(m => m.hp > 0);
@@ -1887,7 +2155,7 @@
       newRun(undefined, true);
     }
     if (!run.bossLevel && run.xp >= run.need) levelUp();
-    if (run.time>=nextSave) checkpoint();
+    if (!crewSide && !run.coop && run.time>=nextSave) checkpoint();
     updateHud();
   }
 
@@ -1919,6 +2187,10 @@
         map.fillStyle = run.clean === dungeon.rooms.length ? '#f9d896' : '#b28b85';
         map.fillRect(x + (w >> 1) - 2, y + (h >> 1) - 2, 5, 5);
       }
+    }
+    if(partner) {
+      map.fillStyle='#75f7eb';
+      map.fillRect(3+Math.round(partner.x/TILE*sx),3+Math.round(partner.y/TILE*sy),4,4);
     }
     map.fillStyle = '#fff0b1';
     map.fillRect(3 + Math.round(hero.x / TILE * sx), 3 + Math.round(hero.y / TILE * sy), 3, 3);
@@ -2062,7 +2334,7 @@
       const station = room.station;
       actors.push({ y: station.y, paint: () => DuskArt.drawStation(ctx, station, run.time, role) });
       for (const prop of room.props) {
-        if (inView(prop[1], prop[2])) actors.push({ y: prop[2], paint: () => drawProp(ctx, prop, room.theme, Number(room.state === 'clean'), run.time) });
+        if (inView(prop[1], prop[2])) actors.push({ y: prop[2], paint: () => drawProp(ctx, prop, room.theme, Number(room.state === 'clean'), run.time,camera.x) });
       }
       for (const [x, y] of room.lamps) {
         if (inView(x, y, 54)) glow(warmGlow, x, y, .58 + .07 * Math.sin(run.time * 4 + x));
@@ -2116,6 +2388,11 @@
       }
       actors.push({ y: m.y, paint: () => drawMonster(ctx, m, run.time) });
     }
+    if(partner) actors.push({y:partner.y,paint:()=>{
+      drawHero(ctx,partner,run.time);
+      box(partner.x-4,partner.y-27,9,2,'#75f7eb');
+      box(partner.x-2,partner.y-25,5,2,'#75f7eb');
+    }});
     actors.push({ y: hero.y, paint: () => drawHero(ctx, hero, run.time) });
     actors.sort((a, b) => a.y - b.y);
     for (const actor of actors) actor.paint();
@@ -2168,7 +2445,7 @@
     }
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
     if (key === 'c' && !event.repeat) openHand();
-    if (key === 'b' && !event.repeat && mode === 'playing') buildBook();
+    if (crewSide!=='guest' && key === 'b' && !event.repeat && mode === 'playing') buildBook();
     if (key === 'e' && !event.repeat) useStation();
     if (!control.has(key)) return;
     if (key === ' ' && event.target instanceof HTMLButtonElement) return;
@@ -2354,7 +2631,9 @@
   function loop(now) {
     const dt = Math.min(.033, Math.max(0, (now - lastFrame) / 1000));
     lastFrame = now;
-    if (mode === 'playing' && dt > 0) update(dt);
+    if (crewSide!=='guest') {
+      if (mode === 'playing' && dt > 0) update(dt);
+    }
     SweepAudio.tick(settings,mode,run.bossLevel,dungeon.regionIndex);
     draw();
     broadcastCrew(now);

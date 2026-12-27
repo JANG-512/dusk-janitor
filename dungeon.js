@@ -42,16 +42,20 @@ const DuskDungeon = (() => {
     {name:'달안개 마을', material:'stone'},
     {name:'황혼 서고', material:'wood', rooms:['대출 홀','서쪽 서가','제본실','필사실','기록 보관소'], floor:['#655047','#74594d','#694f49'], prop:'shelf'},
     {name:'물비늘 포구', material:'dock', rooms:['나루 광장','그물 시장','염전 길','등대 언덕','뱃사공 골목'], floor:['#496565','#526e70','#587675'], prop:'net'},
-    {name:'잿불 주조소', material:'metal', rooms:['반입 홀','용광로실','단조 작업장','냉각실','주물 창고'], floor:['#505360','#4a4d55','#5d5961'], prop:'furnace'}
+    {name:'잿불 주조소', material:'metal', rooms:['반입 홀','용광로실','단조 작업장','냉각실','주물 창고'], floor:['#505360','#4a4d55','#5d5961'], prop:'furnace'},
+    {name:'백야 종합병원', material:'hospital', rooms:['응급 접수실','격리 병동','수술실','집중 치료실','야간 약국'], floor:['#738c91','#7d979b','#839b9e'], prop:'bed'},
+    {name:'철문 교도소', material:'prison', rooms:['입감 심사실','독방동','면회실','감시 구역','교도 작업장'], floor:['#535765','#4b515c','#60606a'], prop:'bars'},
+    {name:'별빛 초등학교', material:'school', rooms:['중앙 교실','미술실','음악실','과학실','방과 후 교실'], floor:['#946c55','#855d4b','#986e55'], prop:'desk'}
   ];
 
-  function generateDungeon(seed, regionIndex = 0) {
-    const profile = regions[regionIndex % regions.length];
+  function generateDungeon(seed, regionIndex = 0, legacy = false) {
+    const count=legacy?4:regions.length;
+    const profile = regions[regionIndex % count];
     const random = seeded(seed);
-    const region = {...profile};
-    if (regionIndex >= regions.length) {
+    const region = {...profile, indoor:['hospital','prison','school'].includes(profile.material)};
+    if (regionIndex >= count) {
       const place = choice(['은버들','잔별','여울','이슬','솔바람','노을','초승달','흰자작'], random);
-      const site = {stone:'마을', wood:'문서관', dock:'나루', metal:'제련소'};
+      const site = {stone:'마을', wood:'문서관', dock:'나루', metal:'제련소',hospital:'병원',prison:'교도소',school:'학교'};
       region.name = place + ' ' + site[region.material];
     }
     const grid = new Int16Array(MAP_W * MAP_H).fill(-1);
@@ -74,7 +78,7 @@ const DuskDungeon = (() => {
       rooms.push(room);
       cells.set(cellKey(cell), room);
       if (parent) links.push([parent.id, id]);
-      const trim = [0, 1, 2, 3].map(() => region.material !== 'wood' && region.material !== 'metal' && random() < .65 ? 2 + Math.floor(random() * 3) : 0);
+      const trim = [0, 1, 2, 3].map(() => !region.indoor && region.material !== 'wood' && region.material !== 'metal' && random() < .65 ? 2 + Math.floor(random() * 3) : 0);
       for (let ry = 0; ry < h; ry++) {
         for (let rx = 0; rx < w; rx++) {
           if (rx + ry < trim[0] || w - 1 - rx + ry < trim[1] ||
@@ -116,7 +120,7 @@ const DuskDungeon = (() => {
       const b = rooms[to];
       const horizontal = a.gy === b.gy;
       const wiggle = Math.floor(random() * 5) - 2;
-      const width = region.material === 'wood' ? 3 : region.material === 'metal' ? 5 : random() < .32 ? 4 : 3;
+      const width = region.indoor ? {hospital:5,prison:3,school:4}[region.material] : region.material === 'wood' ? 3 : region.material === 'metal' ? 5 : random() < .32 ? 4 : 3;
       const path = new Set();
       const bendX = Math.round((a.centerX + b.centerX) / 2) + (horizontal ? wiggle : 0);
       const bendY = Math.round((a.centerY + b.centerY) / 2) + (horizontal ? 0 : wiggle);
@@ -167,6 +171,25 @@ const DuskDungeon = (() => {
       for (const [sx, sy] of corners) {
         const px = cx + sx * (Math.floor(room.w / 2) - 4) * TILE;
         const py = cy + sy * (Math.floor(room.h / 2) - 3) * TILE;
+        if (region.indoor) {
+          const x=cx+sx*Math.floor(room.w/2-2)*TILE;
+          const y=cy+sy*Math.floor(room.h/2-2)*TILE;
+          const furnishing=(kind,dx,dy)=>room.props.push([kind,x-sx*dx,y-sy*dy]);
+          if(region.material==='hospital') {
+            furnishing('bed',0,6);
+            furnishing('monitor',20,16);
+            if(room.w>=20) furnishing('bed',43,6);
+          } else if(region.material==='prison') {
+            furnishing('bars',12,sy<0?24:0);
+            furnishing('bunk',8,sy<0?5:20);
+            furnishing('locker',39,10);
+          } else {
+            for(let row=0;row<(room.h>=17?3:2);row++)
+              for(let col=0;col<(room.w>=20?3:2);col++) furnishing('desk',col*28,row*25);
+          }
+          room.lamps.push([x,y-10]);
+          continue;
+        }
         const accentType = room.theme === themes[1] ? 'fruit' : room.theme === themes[2] ? 'grave' : 'tree';
         const topSprite = room.theme === themes[4] || room.id === 0 ? 'house' : sx < 0 && sy < 0 && room.theme === themes[3] ? 'chapel' : accentType;
         let landmark = sy < 0 ? topSprite : accentType;
@@ -180,7 +203,11 @@ const DuskDungeon = (() => {
         if (random() < .75) room.props.push([room.theme === themes[2] ? 'grave' : 'crate', px - sx * 34, py + 4]);
         if (random() < .62) room.props.push(['bench', px + sx * 20, py - sy * 22]);
       }
-      if (room.id !== exitId) {
+      if(region.indoor) {
+        const centerpiece={hospital:'nurse',prison:'guard',school:'board'}[region.material];
+        room.props.push([centerpiece,cx,cy-49]);
+        room.lamps.push([cx,cy-53]);
+      } else if (room.id !== exitId) {
         room.props.push([region.prop || 'well', cx, cy - 38]);
         room.lamps.push([cx, cy - 47]);
       }
@@ -195,7 +222,7 @@ const DuskDungeon = (() => {
         });
       }
     }
-    return { seed, region, regionIndex, grid, rooms, links, exit };
+    return { seed, region, regionIndex, legacy, grid, rooms, links, exit };
   }
 
   function cellAt(x, y) {
@@ -230,5 +257,5 @@ const DuskDungeon = (() => {
     }
   }
 
-  return { TILE, MAP_W, MAP_H, themes, seeded, generateDungeon, cellAt, walkable, buildDistances };
+  return { TILE, MAP_W, MAP_H, themes, seeded, sites:regions, generateDungeon, cellAt, walkable, buildDistances };
 })();

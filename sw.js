@@ -1,8 +1,8 @@
 const prefix = 'dusk-janitor:' + self.registration.scope + ':';
-const release = prefix + '21';
+const release = prefix + '22';
 const files = [
-  'index.html', 'vendor/peerjs.min.js', 'coop.js?v=21', 'fonts/galmuri.css', 'fonts/OFL.md', 'style.css?v=21', 'language.js?v=21', 'music.js?v=15', 'game.js?v=21', 'dungeon.js?v=15', 'art.js?v=21',
-  'scene.js?v=15', 'manifest.webmanifest', 'icons/broom-180.png', 'icons/broom-192.png', 'icons/broom-512.png'
+  'index.html', 'vendor/three.min.js', 'stage.js?v=22', 'vendor/peerjs.min.js', 'coop.js?v=21', 'fonts/galmuri.css', 'fonts/OFL.md', 'style.css?v=22', 'language.js?v=22', 'music.js?v=15', 'game.js?v=22', 'dungeon.js?v=22', 'art.js?v=22',
+  'scene.js?v=22', 'manifest.webmanifest', 'icons/broom-180.png', 'icons/broom-192.png', 'icons/broom-512.png'
 ];
 const urls = files.map(path => new URL(path, self.registration.scope).href);
 self.addEventListener('install', event => {

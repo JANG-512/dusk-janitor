@@ -7,7 +7,9 @@
 
   const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]));
   const canvas = ui.world;
-  const ctx = canvas.getContext('2d', { alpha: false });
+  let ctx = canvas.getContext('2d', { alpha: false });
+  const stage = DuskStage.create();
+  let startArea=0;
   const map = ui.map.getContext('2d', { alpha: false });
   const keys = new Set();
   const stick = { id: null, x: 0, y: 0 };
@@ -119,7 +121,7 @@
     const rooms=dungeon.rooms.map(({seen,state,spawned,resolved,batchSize,total,next,casks,station,terrain,cores})=>({
       seen,state,spawned,resolved,batchSize,total,next,casks,station,terrain,dirt:cores.map(core=>core.dirt)
     }));
-    const data={seed:dungeon.seed,region:dungeon.regionIndex,role,hardMode,hero,run,rooms,gems,current:currentRoom.id,
+    const data={legacy:dungeon.legacy,seed:dungeon.seed,region:dungeon.regionIndex,role,hardMode,hero,run,rooms,gems,current:currentRoom.id,
       monsters:monsters.map(m=>({...m,room:m.room.id})),
       shots:shots.map(s=>({...s,room:s.room?.id,hits:s.hits && [...s.hits]}))};
     try {localStorage.setItem(saveKey,JSON.stringify(data));}
@@ -137,7 +139,7 @@
     role=data.role;
     hardMode=data.hardMode;
     unlockAudio();
-    newRun(data.seed,false,data.region);
+    newRun(data.seed,false,data.region,data.legacy ?? data.region>=4);
     data.rooms.forEach(({dirt,...fields},i)=>{
       Object.assign(dungeon.rooms[i],fields);
       dirt.forEach((value,j)=>dungeon.rooms[i].cores[j].dirt=value);
@@ -220,9 +222,10 @@
     ctx.imageSmoothingEnabled = false;
   }
 
-  function newRun(seed = crypto.getRandomValues(new Uint32Array(1))[0], travel = false, regionIndex = travel ? dungeon.regionIndex + 1 : 0) {
-    dungeon = generateDungeon(seed, regionIndex);
+  function newRun(seed = crypto.getRandomValues(new Uint32Array(1))[0], travel = false, regionIndex = travel ? dungeon.regionIndex + 1 : 0, legacy=false) {
+    dungeon = generateDungeon(seed, regionIndex,legacy);
     world = bakeWorld(dungeon);
+    stage?.build(dungeon);
     navigation = dungeon.grid.map((value, i) => {
       const x = (i % MAP_W + .5) * TILE;
       const y = (Math.floor(i / MAP_W) + .5) * TILE;
@@ -332,8 +335,8 @@
     if (!tileFree(x, y, radius)) return false;
     const room = dungeon.rooms[dungeon.grid[cellAt(x, y)]];
     return !room?.props.some(([kind, px, py]) => {
-      if (kind !== 'house' && kind !== 'chapel' && kind !== 'well') return false;
-      const [w, h, lift] = barriers[kind];
+      if (!DuskStage.bounds[kind] && !['house','chapel','well'].includes(kind)) return false;
+      const [w, h, lift] = DuskStage.bounds[kind] || barriers[kind];
       return Math.abs(px - x) < w + radius && Math.abs(py + lift - y) < h + radius;
     });
   }
@@ -356,7 +359,8 @@
     const length = distance(a, b);
     const steps = Math.ceil(length / 10);
     for (let i = 1; i < steps; i++) {
-      if (!tileFree(a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps)) return false;
+      const x=a.x+(b.x-a.x)*i/steps, y=a.y+(b.y-a.y)*i/steps;
+      if (dungeon.region.indoor ? !feetFree(x,y,0) : !tileFree(x,y)) return false;
     }
     return true;
   }
@@ -374,12 +378,13 @@
     const offset = Math.floor(Math.random() * room.cores.length);
     for (let i = 0; i < (bossLevel ? 1 : room.batchSize); i++) {
       const core = room.cores[(i + offset) % room.cores.length];
-      let x = core.x;
-      let y = core.y;
+      let x = room.cx;
+      let y = room.cy;
       for (let j = 0; j < 16; j++) {
         const px = core.x + (Math.random() - .5) * 48;
         const py = core.y + (Math.random() - .5) * 35;
-        if (!feetFree(px, py, 6) || dungeon.grid[cellAt(px, py)] !== room.id) continue;
+        const cell=cellAt(px,py);
+        if (!feetFree(px, py, 6) || dungeon.grid[cell] !== room.id || navigation[cell]===-1) continue;
         if (distance(hero, { x: px, y: py }) < 40 && j < 10) continue;
         x = px;
         y = py;
@@ -735,6 +740,34 @@
   }
 
   const stationNames = ['수리 작업대', '샘물 제단', '청소부의 보급함'];
+  const facilityNames={hospital:'응급 처치',prison:'진압 장치',school:'수업 종'};
+  function nearbyFacility() {
+    const room=currentRoom;
+    return dungeon.region.indoor && !room.station.facilityUsed &&
+      Math.hypot(hero.x-room.cx,hero.y-room.cy+49)<35;
+  }
+  function useFacility() {
+    currentRoom.station.facilityUsed=true;
+    const type=dungeon.region.material;
+    if(type==='hospital') {
+      hero.hp=Math.min(hero.max,hero.hp+3);
+      run.shield=true;
+      announce('응급 처치 · 체력 +3 및 보호막');
+    } else if(type==='prison') {
+      for(const m of hostiles()) if(m.room===currentRoom) {
+        m.windup=m.rush=0;
+        m.grace=Math.max(m.grace,5);
+      }
+      announce('진압 장치 · 방 안의 적 5초 정지');
+    } else {
+      run.xp+=5;
+      for(const slot of run.circuits) slot.ready=0;
+      announce('수업 종 · 경험치 +5 및 조합 재충전');
+    }
+    ripple(hero,'#8df7db',90);
+    tone(520,870,.2);
+    checkpoint();
+  }
   function nearbyStation() {
     const station = currentRoom.station;
     return !station.used && distance(hero, station) <= 36 ? station : null;
@@ -743,6 +776,7 @@
   function useStation() {
     if(crewSide==='guest') return;
     if (mode !== 'playing') return;
+    if(nearbyFacility()) return useFacility();
     const station = nearbyStation();
     if (!station) return;
     function reward(label, apply) {
@@ -1078,7 +1112,7 @@
         role = key;
         sessionStarted = true;
         unlockAudio();
-        newRun();
+        newRun(undefined,false,startArea);
         checkpoint();
         showChapter(0);
       });
@@ -1095,6 +1129,16 @@
       return button;
     });
     dialog('roles','청소반 명부','캐릭터 선택',hardMode ? '하드모드 · 증원과 추격이 빨라지고 발밑에 오염이 솟습니다. 세 방마다 체력을 회복합니다.' : sessionStarted ? '선택하면 진행 중인 탐험을 끝내고 새 던전에서 시작합니다.' : '청소부를 선택하면 탐험이 시작됩니다.',[...cards,action('뒤로',titleScreen,true)]);
+    if(crewSide!=='guest') {
+      const label=document.createElement('label');
+      label.className='area-select';
+      const select=document.createElement('select');
+      DuskDungeon.sites.forEach((site,index)=>select.add(new Option(DuskLanguage.translate(site.name),index)));
+      select.value=String(startArea);
+      select.onchange=()=>{startArea=Number(select.value);};
+      label.append(DuskLanguage.translate('시작 장소'),select);
+      ui['dialog-actions'].prepend(label);
+    }
   }
   function settingsScreen(back) {
     const groups = [
@@ -1646,7 +1690,7 @@
     updateHud();
     forgetRun();
     dialog('lost', 'RUN ENDED', '마을에 밤이 남았습니다', '정화 ' + run.clean + ' / ' + dungeon.rooms.length + ' · 처치 ' + run.kills, [
-      action('캐릭터 다시 선택', () => {sessionStarted=false;selectRole();}), action('같은 던전 다시 도전', () => newRun(dungeon.seed, false, dungeon.regionIndex), true)
+      action('캐릭터 다시 선택', () => {sessionStarted=false;selectRole();}), action('같은 던전 다시 도전', () => newRun(dungeon.seed, false, dungeon.regionIndex,dungeon.legacy), true)
     ]);
   }
 
@@ -2049,7 +2093,7 @@
       shot.x += shot.vx * dt;
       shot.y += shot.vy * dt;
       shot.life -= dt;
-      if (!tileFree(shot.x, shot.y)) shot.life = 0;
+      if (dungeon.region.indoor ? !feetFree(shot.x,shot.y,0) : !tileFree(shot.x,shot.y)) shot.life=0;
       if (shot.life <= 0) continue;
       if (shot.friendly) {
         for (const m of hostiles()) {
@@ -2119,8 +2163,9 @@
       }
     }
     const station = nearbyStation();
-    ui.interact.hidden = !station;
-    if (station) DuskLanguage.bind(ui.interact, 'text', (matchMedia('(pointer: coarse)').matches ? '' : 'E · ') + stationNames[station.kind]);
+    const prompt=nearbyFacility()?facilityNames[dungeon.region.material]:stationNames[station?.kind];
+    ui.interact.hidden=!prompt;
+    if(prompt) DuskLanguage.bind(ui.interact,'text',(matchMedia('(pointer: coarse)').matches?'':'E · ')+prompt);
     camera.x = Math.round(hero.x);
     camera.y = Math.round(hero.y);
     if (currentRoom.state === 'active' && currentRoom.spawned < currentRoom.batches) {
@@ -2329,12 +2374,16 @@
       }
       for (const feature of room.terrain) DuskArt.drawTerrain(ctx,feature,run.time);
       for (const keg of room.casks) {
-        if (!keg.used) actors.push({y:keg.y, paint:() => DuskArt.drawKeg(ctx,keg.x,keg.y,run.time)});
+        if (!keg.used) actors.push({x:keg.x,y:keg.y, paint:() => DuskArt.drawKeg(ctx,keg.x,keg.y,run.time)});
       }
       const station = room.station;
-      actors.push({ y: station.y, paint: () => DuskArt.drawStation(ctx, station, run.time, role) });
+      actors.push({ x: station.x, y: station.y, paint: () => DuskArt.drawStation(ctx, station, run.time, role,!stage?.active()) });
       for (const prop of room.props) {
-        if (inView(prop[1], prop[2])) actors.push({ y: prop[2], paint: () => drawProp(ctx, prop, room.theme, Number(room.state === 'clean'), run.time,camera.x) });
+        if (!inView(prop[1],prop[2],75) || (stage?.active() && DuskStage.modeled(prop[0]))) continue;
+        actors.push({x:prop[1],y:prop[2],paint:()=>{
+          if(DuskStage.bounds[prop[0]]) DuskStage.flat(ctx,prop);
+          else drawProp(ctx,prop,room.theme,Number(room.state==='clean'),run.time,camera.x);
+        }});
       }
       for (const [x, y] of room.lamps) {
         if (inView(x, y, 54)) glow(warmGlow, x, y, .58 + .07 * Math.sin(run.time * 4 + x));
@@ -2366,7 +2415,7 @@
     if (inView(dungeon.exit.cx, dungeon.exit.cy)) {
       const ready = run.clean === dungeon.rooms.length;
       glow(ready ? cleanGlow : coldGlow, dungeon.exit.cx, dungeon.exit.cy - 17, .7);
-      actors.push({ y: dungeon.exit.cy, paint: () => drawExit(ctx, dungeon.exit, ready, run.time) });
+      actors.push({ x: dungeon.exit.cx, y: dungeon.exit.cy, paint: () => drawExit(ctx, dungeon.exit, ready, run.time) });
     }
     for (const gem of gems) {
       if (!inView(gem.x, gem.y)) continue;
@@ -2386,16 +2435,23 @@
           box(x, y, 3, 2, '#f7a08c8c');
         }
       }
-      actors.push({ y: m.y, paint: () => drawMonster(ctx, m, run.time) });
+      actors.push({ x: m.x, y: m.y, paint: () => drawMonster(ctx, m, run.time) });
     }
-    if(partner) actors.push({y:partner.y,paint:()=>{
+    if(partner) actors.push({player:true,x:partner.x,y:partner.y,paint:()=>{
       drawHero(ctx,partner,run.time);
       box(partner.x-4,partner.y-27,9,2,'#75f7eb');
       box(partner.x-2,partner.y-25,5,2,'#75f7eb');
     }});
-    actors.push({ y: hero.y, paint: () => drawHero(ctx, hero, run.time) });
+    actors.push({ player:true, x: hero.x, y: hero.y, paint: () => drawHero(ctx, hero, run.time) });
     actors.sort((a, b) => a.y - b.y);
-    for (const actor of actors) actor.paint();
+    if(stage?.active()) {
+      const screen=ctx;
+      const output=stage.render(canvas,left,top,mirror,actors,dungeon.rooms,run.time,(actor,brush)=>{
+        ctx=brush;
+        try {actor.paint();} finally {ctx=screen;}
+      });
+      ctx.drawImage(output,left,top);
+    } else for (const actor of actors) actor.paint();
     for (const shot of shots) {
       if (!inView(shot.x, shot.y)) continue;
       box(shot.x - 2, shot.y - 6, 5, 4, shot.friendly ? '#9bd9ed' : '#d67bd9');

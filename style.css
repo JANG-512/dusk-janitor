@@ -340,3 +340,5 @@ input, select, option {font-family:inherit;}
 .build-book details div {display:flex;align-items:center;gap:6px;margin-bottom:6px;}
 .build-book details canvas {image-rendering:pixelated;flex:none;}
 .build-book details p {margin:0 0 10px;}
+.area-select {display:flex;align-items:center;justify-content:center;gap:12px;flex-basis:100%;color:var(--gold);font-size:14px;}
+.area-select select {font:inherit;min-height:44px;padding:5px 12px;background:#272132;border:1px solid #967b9b;color:#fff3d3;}

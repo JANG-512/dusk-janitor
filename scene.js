@@ -34,7 +34,24 @@ const DuskScene = (() => {
         const isPaved = !room || dx <= 2 || dy <= 1 || dx ** 2 + dy ** 2 < 31 || (theme === themes[3] && dx < 8);
         const palette = isPaved ? theme.floor : theme.grass;
         box(ctx, x, y, TILE, TILE, palette[Math.floor(random() * 3)]);
-        if (dungeon.region.material === 'wood' || (dungeon.region.material === 'dock' && isPaved)) {
+        if (dungeon.region.indoor) {
+          const site=dungeon.region.material;
+          box(ctx,x,y,16,16,theme.floor[(col+row)%3]);
+          box(ctx,x,y,16,1,'#231d3344');
+          box(ctx,x,y,1,16,'#231d3344');
+          if(site==='school') {
+            for(let i=4;i<16;i+=4) box(ctx,x,y+i,16,1,'#4b2e353d');
+            box(ctx,x+3,y+2,8,1,'#e9b98740');
+          } else if(site==='hospital') {
+            if(dx===2 || dy===2) box(ctx,x,y,16,16,'#31787e88');
+            if(room && dx===0 && dy===0) {
+              box(ctx,x+1,y+6,14,4,'#f4eeda');
+              box(ctx,x+6,y+1,4,14,'#f4eeda');
+            }
+          } else if((dx===2 || dy===2) && (col+row)%2) {
+            for(let i=0;i<10;i++) box(ctx,x+2+i,y+11-i,4,2,'#dca24c');
+          }
+        } else if (dungeon.region.material === 'wood' || (dungeon.region.material === 'dock' && isPaved)) {
           box(ctx, x, y, TILE, TILE, theme.floor[(col + row) % 3]);
           for (let plank = 0; plank < 16; plank += 4) {
             box(ctx, x, y + plank, 16, 1, '#251c324f');

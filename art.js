@@ -255,11 +255,11 @@ const DuskArt = (() => {
       }
     }
   }
-  function drawStation(ctx, station, time, role) {
+  function drawStation(ctx, station, time, role, flat=true) {
     const {x, y, kind, used} = station;
     const palette = { b:'#6f4754', B:'#a06759', d:'#392e41', g:'#c89763', G:'#d99a73', i:'#9090a1', l:'#86cbb4', L:'#def9c3' };
     pixelEllipse(ctx, x + 2, y, 17, 5, '#24213299');
-    if(!used) crystal(ctx,x,y-33+Math.sin(time*2)*2,time*1.7,5);
+    if(flat && !used) crystal(ctx,x,y-33+Math.sin(time*2)*2,time*1.7,5);
     const rows = stationSprites[kind];
     rows.forEach((row, iy) => {
       for (let ix = 0; ix < row.length; ix++) {
